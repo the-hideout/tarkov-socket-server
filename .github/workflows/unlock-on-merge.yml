@@ -1,0 +1,23 @@
+# https://github.com/github/branch-deploy/blob/main/docs/unlock-on-merge.md
+
+name: Unlock On Merge
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+
+jobs:
+  unlock-on-merge:
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.merged == true
+
+    steps:
+      - name: unlock on merge
+        uses: github/branch-deploy@97edad089bbbe0c0ad13db7bf9ac085eaa47e255 # pin@v12.0.1
+        id: unlock-on-merge
+        with:
+          unlock_on_merge_mode: "true" # <-- indicates that this is the "Unlock on Merge Mode" workflow
+          environment_targets: production

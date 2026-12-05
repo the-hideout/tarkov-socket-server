@@ -1,0 +1,48 @@
+name: branch-deploy
+
+on:
+  issue_comment:
+    types: [created]
+
+# Permissions needed for reacting and adding comments for IssueOps commands
+permissions:
+  pull-requests: write
+  deployments: write
+  contents: write
+  checks: read
+  statuses: read
+
+jobs:
+  deploy:
+    name: deploy
+    if: ${{ github.event.issue.pull_request }} # only run on pull request comments
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      deployment: false # branch-deploy creates the deployment itself
+
+    steps:
+      - name: branch-deploy
+        id: branch-deploy
+        uses: github/branch-deploy@97edad089bbbe0c0ad13db7bf9ac085eaa47e255 # pin@v12.0.1
+        with:
+          admins: GrantBirki,Razzmatazzz
+          environment_targets: production
+          stable_branch: master
+          sticky_locks: "true"
+
+      - name: checkout
+        if: ${{ steps.branch-deploy.outputs.continue == 'true' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # pin@v6
+        with:
+          ref: ${{ steps.branch-deploy.outputs.sha }}
+
+      # Uploads the checked out ref and deploys it to the Railway service.
+      # `.deploy` deploys the PR branch; `.deploy master` rolls back to master.
+      # Pushes to master still auto-deploy through Railway's GitHub integration.
+      - name: deploy to railway
+        if: ${{ steps.branch-deploy.outputs.continue == 'true' && steps.branch-deploy.outputs.noop != 'true' }}
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_SERVICE: ${{ vars.RAILWAY_SERVICE }}
+        run: npx --yes @railway/cli@5.77.2 up --ci --service "$RAILWAY_SERVICE"
