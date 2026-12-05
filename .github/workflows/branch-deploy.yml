@@ -30,6 +30,9 @@ jobs:
           environment_targets: production
           stable_branch: master
           sticky_locks: "true"
+          # this repo is registered as a fork of kokarn/tarkov-socket-server, so
+          # branch-deploy treats every PR as a fork; remove once detached
+          allow_forks: "true"
 
       - name: checkout
         if: ${{ steps.branch-deploy.outputs.continue == 'true' }}
