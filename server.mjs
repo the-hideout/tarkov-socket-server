@@ -7,33 +7,60 @@ const wss = new WebSocketServer({
 const originFilters = JSON.parse(process.env.ORIGIN_FILTER ?? '[]').map(str => new RegExp(str));
 
 
+const debugLogging = process.env.LOG_LEVEL === 'debug';
+
+// sessionID -> Set of sockets registered with that sessionID
+const sessions = new Map();
+
+const addSession = (ws) => {
+    let clients = sessions.get(ws.sessionID);
+    if (!clients) {
+        clients = new Set();
+        sessions.set(ws.sessionID, clients);
+    }
+    clients.add(ws);
+};
+
+const removeSession = (ws) => {
+    const clients = sessions.get(ws.sessionID);
+    if (!clients) {
+        return;
+    }
+    clients.delete(ws);
+    if (clients.size === 0) {
+        sessions.delete(ws.sessionID);
+    }
+};
+
 const sendMessage = (sessionID, type, data) => {
-    wss.clients.forEach((client) => {
-        if (client.readyState !== WebSocket.OPEN) {
-            return;
-        }
-        if (client.sessionID !== sessionID) {
-            return;
-        }
-        client.send(JSON.stringify({
-            type: type,
-            data: data,
-        }));
+    const clients = sessions.get(sessionID);
+    if (!clients) {
+        return;
+    }
+    const payload = JSON.stringify({
+        type: type,
+        data: data,
     });
+    for (const client of clients) {
+        if (client.readyState !== WebSocket.OPEN) {
+            continue;
+        }
+        client.send(payload);
+    }
 };
 
 const checkConnected = (sessionID, returnID) => {
-    for (const client of wss.clients) {
-        if (client.readyState !== WebSocket.OPEN) {
-            continue;
+    let connected = false;
+    const clients = sessions.get(sessionID);
+    if (clients) {
+        for (const client of clients) {
+            if (client.readyState === WebSocket.OPEN) {
+                connected = true;
+                break;
+            }
         }
-        if (client.sessionID !== sessionID) {
-            continue;
-        }
-        sendMessage(returnID, 'connectionStatus', {connected: true});
-        return;
     }
-    sendMessage(returnID, 'connectionStatus', {connected: false});
+    sendMessage(returnID, 'connectionStatus', {connected});
 };
 
 const pingInterval = setInterval(() => {
@@ -102,7 +129,7 @@ wss.on('connection', (ws, req) => {
     console.info(`Client connected ${ws.sessionID} from ${ws.remoteAddress} ${ws.origin}`);
 
     ws.isAlive = true;
-    ws.settings = {};
+    addSession(ws);
 
     ws.on('pong', () => {
         ws.isAlive = true;
@@ -116,18 +143,18 @@ wss.on('connection', (ws, req) => {
             console.error(`Error parsing message ${ws.sessionID} ${ws.remoteAddress}: ${rawMessage.toString()}`);
             return;
         }
-        let stringMessage = JSON.stringify(message);
-
         if (message.type === 'pong') {
             ws.isAlive = true;
             return;
         }
 
-        console.debug(`${ws.sessionID} sent: ${stringMessage}`);
+        if (debugLogging) {
+            console.debug(`${ws.sessionID} sent: ${JSON.stringify(message)}`);
+        }
 
         const sessionID = message.sessionID;
         if (!sessionID) {
-            console.warn(`${ws.sessionID} ${ws.remoteAddress}, sent missing sessionID: ${stringMessage}`);
+            console.warn(`${ws.sessionID} ${ws.remoteAddress}, sent missing sessionID: ${JSON.stringify(message)}`);
             return;
         }
 
@@ -138,7 +165,7 @@ wss.on('connection', (ws, req) => {
 
         if (message.type === 'isConnected') {
             if (!ws.sessionID.startsWith(sessionID)) {
-                console.warn(`${ws.sessionID} ${ws.remoteAddress}, requested restricted connection status: ${stringMessage}`);
+                console.warn(`${ws.sessionID} ${ws.remoteAddress}, requested restricted connection status: ${JSON.stringify(message)}`);
                 return;
             }
             checkConnected(sessionID, ws.sessionID);
@@ -150,7 +177,7 @@ wss.on('connection', (ws, req) => {
             return;
         }
 
-        console.warn(`Unrecognized message type ${ws.sessionID} ${ws.remoteAddress}: ${stringMessage}`);
+        console.warn(`Unrecognized message type ${ws.sessionID} ${ws.remoteAddress}: ${JSON.stringify(message)}`);
     });
 
     ws.on('error', (error) => {
@@ -158,6 +185,7 @@ wss.on('connection', (ws, req) => {
     });
 
     ws.on('close', () => {
+        removeSession(ws);
         console.info(`Client disconnected ${ws.sessionID}`);
     });
 });
