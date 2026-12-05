@@ -43,7 +43,7 @@ const pingInterval = setInterval(() => {
         // if ping is pending from last tick, no response was received
         // so we terminate the connection
         if (client.isAlive === false) {
-            console.warn(`Terminating ${client.sessionID} ${client.remoteAddress}${client.origin ? ` via ${client.origin}` : ''}`);
+            console.warn(`Terminating ${client.sessionID} ${client.remoteAddress}`);
             client.terminate();
             return;
         }
@@ -67,14 +67,14 @@ wss.on('connection', (ws, req) => {
         ?? req.socket.remoteAddress;
     ws.origin = req.headers.origin;
     if (!ws.sessionID) {
-        console.warn(`Terminated connection to ${req.headers.host} missing sessionID: ${ws.sessionID} from ${ws.remoteAddress}`);
+        console.warn(`Terminated connection missing sessionID: ${ws.sessionID} from ${ws.remoteAddress}`);
         ws.terminate();
         return;
     }
 
     if (process.env.REQUIRE_ORIGIN === 'true' && !req.headers.origin) {
         ws.terminate();
-        console.warn(`Terminated connection to ${req.headers.host} missing origin header: ${ws.sessionID} from ${ws.remoteAddress}`);
+        console.warn(`Terminated connection missing origin header: ${ws.sessionID} from ${ws.remoteAddress}`);
         return;
     }
 
@@ -84,7 +84,7 @@ wss.on('connection', (ws, req) => {
                 continue;
             }
             ws.terminate();
-            console.warn(`Terminated connection to ${req.headers.host} filtered origin ${rx}: ${ws.sessionID} from ${ws.remoteAddress}`);
+            console.warn(`Terminated connection; filtered origin ${rx}: ${ws.sessionID} from ${ws.remoteAddress}`);
             return;
         }
     }
@@ -99,7 +99,7 @@ wss.on('connection', (ws, req) => {
         ws.nativePing = true;
     }
 
-    console.info(`Client connected ${req.headers.host} ${ws.sessionID} from ${ws.remoteAddress} ${ws.origin}`);
+    console.info(`Client connected ${ws.sessionID} from ${ws.remoteAddress} ${ws.origin}`);
 
     ws.isAlive = true;
     ws.settings = {};
